@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NeuroUpgrade: Cosmic Cycle v2.31 (Logic & UI Fix)</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Noto+Sans+SC:wght@400;700&display=swap" rel="stylesheet">
+    
+    <!-- Three.js -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    
+    <style>
+        :root {
+            --neon-cyan: #00f3ff;
+            --neon-magenta: #ff0055;
+            --neon-green: #00ff99;
+            --neon-amber: #ffaa00;
+            --neon-purple: #bc13fe;
+            --void-black: #050508;
+            --ui-bg: rgba(10, 15, 30, 0.85);
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent; 
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: var(--void-black);
+            font-family: 'Orbitron', sans-serif;
+            color: white;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none; 
+        }
+
+        /* Ensure buttons are always interactable */
+        button, .btn-primary, .btn-hud, .stroop-btn {
+            touch-action: manipulation;
+            pointer-events: auto;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        #game-container { position: relative; width: 100vw; height: 100vh; display: flex; }
+        #canvas-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; display: flex; flex-direction: row; }
+
+        #floating-text-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 30; pointer-events: none; overflow: hidden; }
+        .floating-text { 
+            position: absolute; font-weight: 900; font-size: 24px; 
+            text-shadow: 2px 2px 0px #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;
+            animation: floatUp 1s ease-out forwards; 
+            pointer-events: none; white-space: nowrap;
+            font-family: 'Orbitron', sans-serif;
+        }
+        @keyframes floatUp { 0% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(-100px) scale(1.2); } }
+
+        .zone-left { flex: 2; border-right: 1px solid rgba(0,243,255,0.1); position: relative; pointer-events: auto; }
+        .zone-right { flex: 1; background: linear-gradient(to left, rgba(0,0,0,0.8), rgba(0,0,0,0)); display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 20px; pointer-events: auto; }
+
+        .hud-top { position: absolute; top: 20px; left: 20px; display: flex; gap: 15px; font-size: 18px; z-index: 20; align-items: center; flex-wrap: wrap; }
+        .stat-box { background: rgba(0,0,0,0.6); border: 1px solid var(--neon-cyan); padding: 5px 15px; border-radius: 4px; font-size: 16px; box-shadow: 0 0 10px rgba(0,243,255,0.2); }
+        
+        .btn-hud { background: rgba(0,0,0,0.6); border: 1px solid #fff; color: #fff; padding: 8px 15px; font-family: 'Noto Sans SC', sans-serif; font-size: 14px; border-radius: 4px; z-index: 50; }
+        .btn-hud:active { background: var(--neon-cyan); color: black; }
+
+        .health-container { position: absolute; top: 20px; right: 20px; width: 90%; max-width: 450px; height: 24px; background: #333; border: 2px solid #555; transform: skewX(-15deg); overflow: hidden; box-shadow: 0 0 10px rgba(0,0,0,0.5); }
+        #health-fill { width: 100%; height: 100%; background: linear-gradient(90deg, var(--neon-magenta), var(--neon-purple), var(--neon-cyan)); transition: width 0.3s ease; }
+
+        .stroop-panel { background: var(--ui-bg); border: 1px solid var(--neon-cyan); border-radius: 10px; padding: 20px; width: 80%; max-width: 400px; text-align: center; box-shadow: 0 0 20px rgba(0,243,255,0.15); }
+        .stroop-timer { height: 4px; background: var(--neon-magenta); width: 100%; margin-bottom: 10px; transition: width 0.1s linear; }
+        .instruction { font-size: 1.2rem; color: #aaa; margin-bottom: 10px; letter-spacing: 2px; }
+        .stimulus-word { font-family: 'Noto Sans SC', sans-serif; font-size: 4rem; font-weight: 900; margin: 20px 0; text-shadow: 0 0 10px rgba(255,255,255,0.5); }
+        
+        .options-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px; }
+        .stroop-btn { background: rgba(0,0,0,0.5); border: 1px solid white; color: white; padding: 20px 5px; font-family: 'Noto Sans SC', sans-serif; font-size: 1.5rem; border-radius: 8px; }
+        .stroop-btn.btn-red { border-color: var(--neon-magenta); }
+        .stroop-btn.btn-blue { border-color: var(--neon-cyan); }
+        .stroop-btn.btn-green { border-color: var(--neon-green); }
+        .stroop-btn:active { transform: scale(0.95); background: rgba(255,255,255,0.2); }
+
+        .screen-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.95);
+            z-index: 1000; 
+            display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
+            pointer-events: auto; 
+        }
+
+        .title-main {
+            font-size: 4rem;
+            background: linear-gradient(to right, var(--neon-cyan), var(--neon-purple));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+            font-weight: 900; letter-spacing: 5px;
+            text-shadow: 0 0 20px rgba(0, 243, 255, 0.3);
+        }
+
+        .btn-primary {
+            margin-top: 30px;
+            background: transparent;
+            color: var(--neon-cyan);
+            border: 2px solid var(--neon-cyan);
+            padding: 15px 40px;
+            font-size: 1.5rem;
+            font-family: 'Orbitron', sans-serif;
+            box-shadow: 0 0 10px var(--neon-cyan);
+            transition: all 0.1s;
+            touch-action: manipulation; 
+        }
+        .btn-primary:active { background: var(--neon-cyan); color: black; transform: scale(0.98); }
+        
+        .controls-hint { margin-top: 20px; font-size: 0.9rem; color: #888; display: flex; gap: 20px; }
+        .key-icon { border: 1px solid #666; padding: 2px 8px; border-radius: 4px; color: #fff; font-family: monospace; }
+        .hidden { display: none !important; }
+        .damage-flash { background-color: rgba(255, 0, 85, 0.2) !important; }
+
+        @media (max-width: 768px) {
+            #ui-layer { flex-direction: column; }
+            .zone-left { flex: 1; border-right: none; border-bottom: 1px solid rgba(0,243,255,0.1); }
+            .zone-right { flex: 1; padding: 10px; }
+            .stroop-panel { width: 90%; padding: 10px; }
+            .title-main { font-size: 2.5rem; }
+            .health-container { width: 90%; left: 5%; }
+            .controls-hint { flex-direction: column; gap: 5px; }
+        }
+        .shake-effect { animation: shake 0.4s; }
+        @keyframes shake { 0% { transform: translate(1px, 1px); } 50% { transform: translate(-1px, -1px); } 100% { transform: translate(0, 0); } }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+    <div id="floating-text-container"></div>
+
+    <div id="ui-layer">
+        <div class="zone-left" id="touch-zone">
+            <div class="hud-top">
+                <div class="stat-box">SCORE: <span id="score-display">0</span></div>
+                <div class="stat-box">SPEED: <span id="speed-display">1.0x</span></div>
+                <button id="btn-pause" class="btn-hud">暂停 (P)</button>
+                <button id="btn-terminate" class="btn-hud terminate">结束 (Esc)</button>
+            </div>
+            <div style="position: absolute; bottom: 20px; left: 20px; color: rgba(255,255,255,0.5); font-size: 12px; text-align: left;">
+                键盘: [←] 左移 [→] 右移 [Space] 跳跃<br>
+                触屏: 左右滑动灵敏 / 上滑或点击屏幕跳跃
+            </div>
+        </div>
+
+        <div class="zone-right" id="zone-right-container">
+            <div class="health-container"><div id="health-fill"></div></div>
+            <div class="stroop-panel" id="stroop-panel">
+                <div class="stroop-timer" id="stroop-timer-bar"></div>
+                <div class="instruction" id="stroop-instruction">READ TEXT</div>
+                <div class="stimulus-word" id="stroop-word">蓝</div>
+                <div class="options-grid" id="stroop-options"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="start-screen" class="screen-overlay">
+        <div class="title-main">COSMIC CYCLE</div>
+        <p style="color: #ccc; font-size: 1.1rem;">v2.31 (Logic Fix)</p>
+        <div class="controls-hint">
+            <div><span class="key-icon">←</span> <span class="key-icon">→</span> 移动</div>
+            <div><span class="key-icon">SPACE</span> 跳跃</div>
+        </div>
+        <br>
+        <button class="btn-primary" id="btn-start">神经连接 (Start)</button>
+    </div>
+
+    <div id="pause-screen" class="screen-overlay hidden" style="background: rgba(0,0,0,0.7);">
+        <div class="title-main" style="font-size: 3rem;">PAUSED</div>
+        <button class="btn-primary" id="btn-resume">继续连接</button>
+    </div>
+
+    <div id="game-over-screen" class="screen-overlay hidden">
+        <div class="title-main" style="color: var(--neon-magenta)">SYNC LOST</div>
+        <h2 style="font-size: 2rem; margin: 10px;">SCORE: <span id="final-score">0</span></h2>
+        <button class="btn-primary" id="btn-restart">重启连接</button>
+    </div>
+
+    <script>
+        function attemptInit(retries = 0) {
+            if (typeof THREE !== 'undefined') {
+                initGame();
+            } else if (retries < 20) {
+                setTimeout(() => attemptInit(retries + 1), 200);
+            } else {
+                const startScreen = document.getElementById('start-screen');
+                if(startScreen) startScreen.innerHTML = '<h2 style="color:red">Error: 3D Engine Failed</h2><p>Please check internet connection for Three.js</p>';
+            }
+        }
+        document.addEventListener('DOMContentLoaded', () => attemptInit());
+
+        function initGame() {
+            const CONFIG = {
+                colors: { red: { name: '红', hex: '#ff0055' }, green: { name: '绿', hex: '#00ff99' }, blue: { name: '蓝', hex: '#00f3ff' } },
+                laneWidth: 4.5, worldSpeedBase: 0.6, obstacleSpawnRate: 90, maxHealth: 150, 
+                damageStd: 8, damageSun: 15, damageStroop: 5, healAmount: 10, healJump: 5, bonusJupiter: 20
+            };
+
+            let gameState = { isPlaying: false, isPaused: false, score: 0, speedMultiplier: 1.0, health: 150, frameCount: 0, lane: 0, slowMotionTimer: 0, onFireTimer: 0 };
+
+            class AudioSys {
+                constructor() { this.ctx = null; this.gain = null; }
+                init() {
+                    try {
+                        if (!this.ctx) {
+                            window.AudioContext = window.AudioContext || window.webkitAudioContext;
+                            this.ctx = new AudioContext();
+                            this.gain = this.ctx.createGain();
+                            this.gain.connect(this.ctx.destination);
+                        }
+                        if (this.ctx.state === 'suspended') this.ctx.resume();
+                    } catch(e) { console.log("Audio silent mode"); }
+                }
+                toggle(play) { if(this.ctx) play ? this.ctx.resume() : this.ctx.suspend(); }
+                playTone(freq, type, duration, vol = 0.1) {
+                    if (!this.ctx || gameState.isPaused) return;
+                    try {
+                        const osc = this.ctx.createOscillator(); const gn = this.ctx.createGain();
+                        osc.type = type; osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                        gn.gain.setValueAtTime(vol, this.ctx.currentTime); gn.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+                        osc.connect(gn); gn.connect(this.gain); osc.start(); osc.stop(this.ctx.currentTime + duration);
+                    } catch(e){}
+                }
+                playCorrect() { this.playTone(800, 'triangle', 0.2, 0.1); }
+                playJump() { this.playTone(400, 'sine', 0.2, 0.15); }
+                playJumpBonus() { this.playTone(1200, 'sine', 0.3, 0.1); }
+                playWrong() { this.playTone(120, 'triangle', 0.3, 0.15); }
+                playTimeout() { this.playTone(800, 'square', 0.1, 0.05); }
+                playHit() { this.playTone(80, 'triangle', 0.2, 0.2); }
+                playMove() { this.playTone(400, 'triangle', 0.05, 0.05); }
+                playCollect() { this.playTone(1200, 'sine', 0.1, 0.1); }
+                playBonus() { this.playTone(600, 'sine', 0.3, 0.1); }
+                playSlow() { this.playTone(100, 'sine', 1.0, 0.3); }
+                playFire() { this.playTone(80, 'triangle', 0.5, 0.2); }
+            }
+            const audio = new AudioSys();
+
+            const scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x050508, 0.0015); 
+            const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 2000);
+            camera.position.set(0, 6, 12); camera.rotation.x = -0.25;
+            
+            function updateCameraOffset() {
+                const w = window.innerWidth, h = window.innerHeight;
+                const xOffset = w * (1/6); 
+                camera.aspect = w / h; camera.updateProjectionMatrix(); camera.setViewOffset(w, h, xOffset, 0, w, h);
+            }
+            const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+            updateCameraOffset();
+
+            scene.add(new THREE.AmbientLight(0x444455, 3.0)); 
+            const dirLight = new THREE.DirectionalLight(0xffffff, 2); dirLight.position.set(10, 30, 10); dirLight.castShadow = true; scene.add(dirLight);
+            const pLight1 = new THREE.PointLight(0x00f3ff, 1.5, 30); pLight1.position.set(-10, 5, -5); scene.add(pLight1);
+            const pLight2 = new THREE.PointLight(0xff0055, 1.5, 30); pLight2.position.set(10, 5, -5); scene.add(pLight2);
+
+            // --- CHARACTER ---
+            const playerGroup = new THREE.Group();
+            const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.1, 16, 64), new THREE.MeshBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.7 }));
+            glowRing.rotation.x = Math.PI/2; glowRing.position.y = 0.1; playerGroup.add(glowRing);
+            
+            const shield = new THREE.Mesh(new THREE.SphereGeometry(0.8, 32, 32), new THREE.MeshBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.15, depthWrite: false, blending: THREE.AdditiveBlending }));
+            shield.position.y = 1.0; playerGroup.add(shield);
+
+            const bodyMat = new THREE.MeshPhysicalMaterial({ color: 0x0088ff, emissive: 0x002244, roughness: 0.1, metalness: 0.9, clearcoat: 1.0 });
+            const body = new THREE.Mesh(new THREE.SphereGeometry(0.6, 32, 32), bodyMat);
+            body.position.y = 0.6; body.castShadow = true; playerGroup.add(body);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 32), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x88ffff, emissiveIntensity: 0.5 }));
+            head.position.y = 1.6; playerGroup.add(head);
+            
+            const limbMat = bodyMat;
+            const leftArm = new THREE.Group(); leftArm.position.set(-0.7, 0.8, 0); playerGroup.add(leftArm);
+            leftArm.add(new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 16), limbMat));
+            const rightArm = new THREE.Group(); rightArm.position.set(0.7, 0.8, 0); playerGroup.add(rightArm);
+            rightArm.add(new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 16), limbMat));
+            const leftLeg = new THREE.Group(); leftLeg.position.set(-0.4, 0.2, 0); playerGroup.add(leftLeg);
+            leftLeg.add(new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 16), limbMat));
+            const rightLeg = new THREE.Group(); rightLeg.position.set(0.4, 0.2, 0); playerGroup.add(rightLeg);
+            rightLeg.add(new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 16), limbMat));
+
+            const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 2), new THREE.MeshBasicMaterial({ color: 0xff00aa }));
+            heart.position.set(0, 0.8, 0.5); playerGroup.add(heart);
+            const fireGroup = new THREE.Group(); fireGroup.visible = false;
+            for(let i=0;i<5;i++){ const f=new THREE.Mesh(new THREE.OctahedronGeometry(0.3,0), new THREE.MeshBasicMaterial({color:0xffaa00, wireframe:true})); f.position.set((Math.random()-0.5)*0.8, Math.random()*1.5, (Math.random()-0.5)*0.8); fireGroup.add(f); }
+            playerGroup.add(fireGroup);
+            scene.add(playerGroup);
+
+            let playerVelocityY = 0, isJumping = false, doubleJumpAvail = false, currentLaneX = 0;
+            const gravity = -0.025, jumpPower = 0.55, groundY = 0;
+
+            // --- PROCEDURAL TEXTURES ---
+            function createNoiseTexture(type) {
+                const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 128;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = type === 'gas' ? '#8b5a2b' : type === 'ice' ? '#004488' : '#552200';
+                ctx.fillRect(0,0,128,128);
+                
+                if(type === 'gas') {
+                    const colors = ['rgba(210,180,140,0.8)', 'rgba(139,69,19,0.8)', 'rgba(205,133,63,0.8)'];
+                    for(let i=0; i<32; i++) {
+                        ctx.fillStyle = colors[i % 3];
+                        const offset = Math.sin(i) * 10;
+                        ctx.fillRect(offset, i*4, 128, 4);
+                        for(let j=0; j<10; j++) {
+                             ctx.fillStyle = `rgba(255,255,255,${Math.random()*0.15})`;
+                             ctx.beginPath(); ctx.arc(Math.random()*128, i*4+2, Math.random()*3+1, 0, Math.PI*2); ctx.fill();
+                        }
+                    }
+                } else {
+                     for(let i=0; i<400; i++) {
+                        ctx.fillStyle = `rgba(0,0,0,${Math.random()*0.3})`; 
+                        const x=Math.random()*128, y=Math.random()*128, s=Math.random()*5+1;
+                        ctx.beginPath(); ctx.arc(x,y,s,0,Math.PI*2); ctx.fill(); 
+                        ctx.fillStyle = `rgba(255,255,255,${Math.random()*0.1})`; 
+                        ctx.beginPath(); ctx.arc(x-1,y-1,s*0.5,0,Math.PI*2); ctx.fill(); 
+                    }
+                }
+                return new THREE.CanvasTexture(canvas);
+            }
+            const texRock = createNoiseTexture('rock');
+            const texGas = createNoiseTexture('gas');
+            const texIce = createNoiseTexture('ice');
+
+            function createParticleTexture() {
+                const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+                const ctx = c.getContext('2d');
+                const g = ctx.createRadialGradient(32,32,0,32,32,32);
+                g.addColorStop(0,'rgba(255,255,255,1)'); 
+                g.addColorStop(0.2,'rgba(255,255,255,0.8)');
+                g.addColorStop(0.5,'rgba(255,255,255,0.2)');
+                g.addColorStop(1,'rgba(0,0,0,0)');
+                ctx.fillStyle = g; ctx.fillRect(0,0,64,64);
+                return new THREE.CanvasTexture(c);
+            }
+            const particleTex = createParticleTexture();
+
+            function createGalaxy(count, rad, yOff, zOff, colIn, colOut, rotX) {
+                const geo = new THREE.BufferGeometry(), pos = new Float32Array(count*3), col = new Float32Array(count*3);
+                for(let i=0; i<count; i++) {
+                    const r = Math.random()*rad + 5, spin = r*0.4, branch = (i%4)*((Math.PI*2)/4);
+                    const x = Math.cos(branch+spin)*r + (Math.random()-0.5)*2;
+                    const y = (Math.random()-0.5)*15 + yOff; 
+                    const z = Math.sin(branch+spin)*r + (Math.random()-0.5)*2 + zOff;
+                    pos[i*3]=x; pos[i*3+1]=y; pos[i*3+2]=z;
+                    const c = colIn.clone().lerp(colOut, r/rad);
+                    c.r += (Math.random()-0.5)*0.1; c.g += (Math.random()-0.5)*0.1; c.b += (Math.random()-0.5)*0.1;
+                    col[i*3]=c.r; col[i*3+1]=c.g; col[i*3+2]=c.b;
+                }
+                geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+                geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+                const mat = new THREE.PointsMaterial({size:2.0, vertexColors:true, map:particleTex, transparent:true, opacity:0.6, blending:THREE.AdditiveBlending, depthWrite:false});
+                const sys = new THREE.Points(geo, mat);
+                if(rotX) sys.rotation.x = rotX;
+                return sys;
+            }
+            const redGalaxy = createGalaxy(8000, 100, -30, -200, new THREE.Color(0xff5500), new THREE.Color(0xff0066), 0.3);
+            scene.add(redGalaxy);
+            const blueGalaxy = createGalaxy(8000, 100, 50, -200, new THREE.Color(0x0088ff), new THREE.Color(0x00ffcc), -0.3);
+            scene.add(blueGalaxy);
+            const silverGalaxy = createGalaxy(6000, 120, 0, -300, new THREE.Color(0xffffff), new THREE.Color(0xcccccc), 0);
+            scene.add(silverGalaxy);
+            
+            const warpGeo = new THREE.BufferGeometry(), warpPos = new Float32Array(6000);
+            for(let i=0;i<6000;i+=3){ warpPos[i]=(Math.random()-0.5)*300; warpPos[i+1]=(Math.random()-0.5)*300; warpPos[i+2]=(Math.random()-0.5)*800-200; }
+            warpGeo.setAttribute('position', new THREE.BufferAttribute(warpPos, 3));
+            const warpSystem = new THREE.Points(warpGeo, new THREE.PointsMaterial({size:0.8, color:0xffffff, transparent:true, opacity:0.8}));
+            scene.add(warpSystem);
+
+            const grid = new THREE.GridHelper(300, 60, 0x00f3ff, 0x111133);
+            grid.position.y = -1; grid.material.transparent = true; grid.material.opacity = 0.2;
+            scene.add(grid);
+
+            // --- GAMEPLAY LOGIC ---
+            let objects = [];
+
+            function spawnObject() {
+                const lane = Math.floor(Math.random() * 3) - 1; 
+                const type = ['mercury','venus','mars','jupiter','saturn','uranus','neptune','blackhole','sun','heal'][Math.floor(Math.random()*10)];
+                let mesh; const geo = new THREE.SphereGeometry(1.0, 32, 32);
+                const ei = 0.8; 
+
+                switch(type) {
+                    case 'mercury': 
+                        mesh = new THREE.Mesh(new THREE.SphereGeometry(1.5, 32, 32), new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.9, metalness: 0.1, map: texRock, emissive: 0x444444, emissiveIntensity: ei }));
+                        break;
+                    case 'venus': 
+                        mesh = new THREE.Mesh(new THREE.SphereGeometry(1.6, 32, 32), new THREE.MeshStandardMaterial({ color: 0xe6c229, roughness: 0.6, map: texGas, emissive: 0x664400, emissiveIntensity: ei }));
+                        const venusAtmo = new THREE.Mesh(new THREE.SphereGeometry(1.9, 32, 32), new THREE.MeshBasicMaterial({color:0xffaa00, transparent:true, opacity:0.15, blending:THREE.AdditiveBlending}));
+                        mesh.add(venusAtmo);
+                        break;
+                    case 'mars': 
+                        mesh = new THREE.Mesh(new THREE.SphereGeometry(1.5, 32, 32), new THREE.MeshStandardMaterial({ color: 0xc1440e, roughness: 0.8, map: texRock, emissive: 0x661100, emissiveIntensity: ei }));
+                        break;
+                    case 'jupiter': 
+                        mesh = new THREE.Mesh(new THREE.SphereGeometry(2.2, 32, 32), new THREE.MeshStandardMaterial({ color: 0xeebb99, map: texGas, emissive: 0xaa5522, emissiveIntensity: 0.8 }));
+                        const band1 = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.2, 2, 64), new THREE.MeshBasicMaterial({color:0xcc7744}));
+                        band1.rotation.x = Math.PI/2 + 0.2; mesh.add(band1);
+                        break;
+                    case 'saturn': 
+                        mesh = new THREE.Mesh(new THREE.SphereGeometry(1.8, 32, 32), new THREE.MeshStandardMaterial({ color: 0xeaddca, map: texGas, emissive: 0x554422, emissiveIntensity: ei }));
+                        const rg = new THREE.Mesh(new THREE.RingGeometry(2.2, 3.5, 64), new THREE.MeshBasicMaterial({ color: 0xddcc99, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
+                        rg.rotation.x = Math.PI/2.2; mesh.add(rg);
+                        break;
+                    case 'uranus': 
+                        mesh = new THREE.Mesh(new THREE.SphereGeometry(1.7, 32, 32), new THREE.MeshStandardMaterial({ color: 0x00ffff, map: texIce, emissive: 0x005555, emissiveIntensity: ei }));
+                         const uraAtmo = new THREE.Mesh(new THREE.SphereGeometry(2.0, 32, 32), new THREE.MeshBasicMaterial({color:0x00ffff, transparent:true, opacity:0.15, blending:THREE.AdditiveBlending}));
+                        mesh.add(uraAtmo);
+                        break;
+                    case 'neptune': 
+                        mesh = new THREE.Mesh(new THREE.SphereGeometry(1.7, 32, 32), new THREE.MeshStandardMaterial({ color: 0x0000ff, map: texIce, emissive: 0x000077, emissiveIntensity: ei }));
+                        const nepAtmo = new THREE.Mesh(new THREE.SphereGeometry(2.0, 32, 32), new THREE.MeshBasicMaterial({color:0x0000ff, transparent:true, opacity:0.15, blending:THREE.AdditiveBlending}));
+                        mesh.add(nepAtmo);
+                        break;
+                    case 'blackhole':
+                        mesh = new THREE.Mesh(new THREE.SphereGeometry(1.8, 32, 32), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x660088, emissiveIntensity: 0.5 }));
+                        const accGeo = new THREE.RingGeometry(2.0, 3.2, 32);
+                        const accMat = new THREE.MeshBasicMaterial({ color: 0xff00ff, side: THREE.DoubleSide, transparent:true, opacity:0.8, blending:THREE.AdditiveBlending });
+                        const acc = new THREE.Mesh(accGeo, accMat);
+                        acc.rotation.x = Math.PI/2.5; mesh.add(acc);
+                        break;
+                    case 'sun':
+                        mesh = new THREE.Mesh(new THREE.SphereGeometry(2.2, 32, 32), new THREE.MeshBasicMaterial({ color: 0xffaa00 }));
+                        const cor = new THREE.Mesh(new THREE.SphereGeometry(2.5, 32, 32), new THREE.MeshBasicMaterial({ color: 0xff5500, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending }));
+                        mesh.add(cor);
+                        break;
+                    case 'heal':
+                        mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.8, 0), new THREE.MeshBasicMaterial({ color: 0x00f3ff, wireframe: true }));
+                        break;
+                }
+                mesh.position.set(lane * CONFIG.laneWidth, type==='heal'?1.8:1.8, -150);
+                mesh.userData = { type: type, hit: false, passed: false };
+                scene.add(mesh); objects.push(mesh);
+            }
+
+            const showFloat = (text, color, right=false) => {
+                const el = document.createElement('div'); el.className='floating-text'; el.innerText=text; el.style.color=color;
+                if(right){ el.style.right='10%'; el.style.top='50%'; } 
+                else {
+                    const v = new THREE.Vector3(); playerGroup.getWorldPosition(v); v.y+=2; v.project(camera);
+                    el.style.left=(v.x*window.innerWidth/2+window.innerWidth/2)+'px'; el.style.top=(-v.y*window.innerHeight/2+window.innerHeight/2)+'px';
+                }
+                document.getElementById('floating-text-container').appendChild(el); setTimeout(()=>el.remove(),1000);
+            };
+
+            const updateHealth = (val) => {
+                gameState.health = Math.min(CONFIG.maxHealth, Math.max(0, gameState.health + val));
+                document.getElementById('health-fill').style.width = (gameState.health/CONFIG.maxHealth*100)+'%';
+                if(val<0) { document.getElementById('ui-layer').classList.add('damage-flash'); setTimeout(()=>document.getElementById('ui-layer').classList.remove('damage-flash'),200); }
+                if(gameState.health<=0) endGame();
+            };
+
+            // Button Handlers
+            const safeStart = () => {
+                const btn = document.getElementById('btn-start');
+                btn.innerText = "启动中...";
+                try {
+                    startGame();
+                } catch(e) {
+                    alert("Error: " + e.message);
+                    btn.innerText = "重试";
+                }
+            };
+            
+            document.getElementById('btn-start').onclick = safeStart;
+            document.getElementById('btn-restart').onclick = () => startGame();
+            
+            document.getElementById('btn-pause').onclick = () => {
+                gameState.isPaused = !gameState.isPaused;
+                document.getElementById('pause-screen').classList.toggle('hidden', !gameState.isPaused);
+                audio.toggle(!gameState.isPaused);
+            };
+            document.getElementById('btn-resume').onclick = document.getElementById('btn-pause').onclick;
+            
+            // FIX: TERMINATE = RESET TO TITLE
+            document.getElementById('btn-terminate').onclick = () => {
+                gameState.isPlaying = false;
+                gameState.isPaused = false;
+                audio.toggle(true);
+                // Show start screen instead of game over
+                document.getElementById('start-screen').classList.remove('hidden');
+                document.getElementById('game-over-screen').classList.add('hidden');
+                document.getElementById('pause-screen').classList.add('hidden');
+                document.getElementById('btn-start').innerText = "神经连接 (Start)";
+                // Clear scene
+                objects.forEach(o=>scene.remove(o)); objects=[];
+                playerGroup.position.set(0, groundY, 0);
+                updateHealth(CONFIG.maxHealth); // Full visual reset
+            };
+
+            let touchStartX=0, touchStartY=0;
+            const touchZone = document.getElementById('touch-zone');
+            touchZone.addEventListener('touchstart', e => { 
+                if(e.target.tagName==='BUTTON') return; e.preventDefault(); 
+                touchStartX = e.changedTouches[0].screenX; touchStartY = e.changedTouches[0].screenY; 
+            }, {passive:false});
+            touchZone.addEventListener('touchend', e => {
+                if(e.target.tagName==='BUTTON') return; e.preventDefault();
+                const dx = e.changedTouches[0].screenX - touchStartX;
+                const dy = e.changedTouches[0].screenY - touchStartY;
+                if(Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 15) changeLane(dx>0?1:-1);
+                else if(dy < -15 || Math.abs(dx) < 10) handleJump();
+            }, {passive:false});
+
+            document.addEventListener('keydown', e => {
+                if(e.code==='Space'||e.code==='ArrowUp') handleJump();
+                if(e.code==='ArrowLeft'||e.code==='KeyA') changeLane(-1);
+                if(e.code==='ArrowRight'||e.code==='KeyD') changeLane(1);
+                if(e.code==='Escape') document.getElementById('btn-terminate').click(); // Esc maps to terminate now
+            });
+
+            function changeLane(dir) { if(gameState.isPlaying && !gameState.isPaused) { const n = gameState.lane+dir; if(n>=-1&&n<=1){ gameState.lane=n; audio.playMove(); }}}
+            function handleJump() { if(gameState.isPlaying && !gameState.isPaused) { if(!isJumping){playerVelocityY=jumpPower; isJumping=true; doubleJumpAvail=true; audio.playJump();} else if(doubleJumpAvail){playerVelocityY=jumpPower*0.8; doubleJumpAvail=false; audio.playJump();} }}
+
+            function endGame() {
+                gameState.isPlaying=false; audio.toggle(true);
+                document.getElementById('game-over-screen').classList.remove('hidden');
+                document.getElementById('pause-screen').classList.add('hidden');
+                document.getElementById('final-score').innerText = Math.floor(gameState.score);
+                stroopState.active = false;
+            }
+
+            const stroopEl = { opts: document.getElementById('stroop-options'), word: document.getElementById('stroop-word'), inst: document.getElementById('stroop-instruction') };
+            function initStroop() {
+                stroopEl.opts.innerHTML='';
+                ['red','blue','green'].forEach(k => {
+                    const b = document.createElement('button'); b.className=`stroop-btn btn-${k}`; b.innerText=CONFIG.colors[k].name;
+                    b.onclick = () => checkStroop(k); stroopEl.opts.appendChild(b);
+                });
+            }
+            function nextStroop() {
+                if(!gameState.isPlaying) return;
+                const type = Math.random()>0.5 ? 'READ':'COLOR';
+                stroopEl.inst.innerText = type==='READ'?'读出文字 (READ)':'识别颜色 (COLOR)';
+                const k = Object.keys(CONFIG.colors);
+                const w = k[Math.floor(Math.random()*k.length)];
+                const c = k[Math.floor(Math.random()*k.length)];
+                stroopEl.word.innerText = CONFIG.colors[w].name;
+                stroopEl.word.style.color = CONFIG.colors[c].hex;
+                stroopEl.ans = type==='READ' ? w : c;
+                gameState.stroopTimer = Math.max(3000, 6000 - gameState.score*1.5);
+            }
+            function checkStroop(ans) {
+                if(!gameState.isPlaying) return;
+                if(ans === stroopEl.ans) { audio.playCorrect(); updateHealth(CONFIG.healAmount); gameState.score+=50; showFloat('OK', '#0f0', true); }
+                else { audio.playWrong(); updateHealth(-CONFIG.damageStroop); showFloat('FAIL', '#f00', true); }
+                nextStroop();
+            }
+
+            function startGame() {
+                audio.init();
+                gameState.isPlaying = true; 
+                gameState.isPaused = false;
+                gameState.score = 0; 
+                gameState.health = CONFIG.maxHealth; 
+                gameState.speedMultiplier = 1.0;
+                gameState.lane = 0; 
+                gameState.slowMotionTimer = 0; 
+                gameState.onFireTimer = 0;
+                gameState.frameCount = 0; // Reset frame count
+                
+                fireGroup.visible = false; 
+                currentLaneX = 0; 
+                playerGroup.position.set(0, groundY, 0);
+                playerVelocityY = 0;
+                
+                objects.forEach(o => scene.remove(o)); objects = [];
+                
+                // Force visual reset
+                const hBar = document.getElementById('health-fill');
+                hBar.style.transition = 'none';
+                hBar.style.width = '100%';
+                setTimeout(() => hBar.style.transition = 'width 0.3s ease', 100);
+                
+                document.getElementById('start-screen').classList.add('hidden');
+                document.getElementById('game-over-screen').classList.add('hidden');
+                
+                initStroop(); setTimeout(nextStroop, 1000);
+            }
+
+            function animate() {
+                requestAnimationFrame(animate);
+                if(!gameState.isPlaying || gameState.isPaused) { if(gameState.isPlaying) renderer.render(scene, camera); return; }
+                
+                gameState.frameCount++;
+                currentLaneX += (gameState.lane*CONFIG.laneWidth - currentLaneX)*0.15;
+                playerGroup.position.x = currentLaneX;
+                playerGroup.position.y += playerVelocityY; playerVelocityY += gravity;
+                if(playerGroup.position.y<=0){ playerGroup.position.y=0; playerVelocityY=0; isJumping=false; }
+                
+                let speed = CONFIG.worldSpeedBase * (1 + gameState.score/2000);
+                if(gameState.slowMotionTimer > 0) { speed *= 0.3; gameState.slowMotionTimer--; }
+                
+                const warpPos = warpSystem.geometry.attributes.position.array;
+                for(let i=2; i<warpPos.length; i+=3) { warpPos[i]+=speed*3; if(warpPos[i]>50) warpPos[i]=-500; }
+                warpSystem.geometry.attributes.position.needsUpdate=true;
+
+                redGalaxy.rotation.y += 0.001; blueGalaxy.rotation.y -= 0.001; silverGalaxy.rotation.z += 0.0005;
+
+                if(gameState.frameCount % Math.floor(CONFIG.obstacleSpawnRate/speed) === 0) spawnObject();
+                for(let i=objects.length-1; i>=0; i--) {
+                    const o = objects[i]; o.position.z += speed * 2; 
+                    if(o.userData.type === 'sun') o.children[0].scale.setScalar(1 + Math.sin(gameState.frameCount*0.1)*0.1);
+                    if(o.userData.type === 'blackhole') o.children[0].rotation.z -= 0.05;
+
+                    if(!o.userData.hit && !o.userData.passed && o.position.z > 0.5) {
+                        o.userData.passed = true;
+                        if(Math.abs(o.position.x - playerGroup.position.x) < 2 && playerGroup.position.y > 0.5 && o.userData.type !== 'heal') {
+                            audio.playJumpBonus(); gameState.score+=30; updateHealth(5); showFloat('JUMP!', '#0f0');
+                        }
+                    }
+                    if(!o.userData.hit && Math.abs(o.position.z) < 1 && Math.abs(o.position.x - playerGroup.position.x) < 1.8 && Math.abs(o.position.y - playerGroup.position.y) < 2.5) {
+                        o.userData.hit = true; scene.remove(o); objects.splice(i, 1);
+                        switch(o.userData.type) {
+                            case 'heal': audio.playCollect(); updateHealth(CONFIG.healAmount); showFloat(`+${CONFIG.healAmount} HP`, '#0f0'); break;
+                            case 'jupiter': audio.playBonus(); updateHealth(CONFIG.bonusJupiter); showFloat('LUCKY! +20 HP', '#ffaa00'); break;
+                            case 'blackhole': audio.playSlow(); gameState.slowMotionTimer = 120; showFloat('TIME WARP!', '#bc13fe'); break;
+                            case 'sun': audio.playFire(); gameState.onFireTimer = 180; updateHealth(-CONFIG.damageSun); showFloat(`BURN! -${CONFIG.damageSun} HP`, '#f00'); break;
+                            default: audio.playHit(); updateHealth(-CONFIG.damageStd); showFloat(`HIT -${CONFIG.damageStd} HP`, '#f00'); break;
+                        }
+                    } else if(o.position.z > 10) { scene.remove(o); objects.splice(i, 1); }
+                }
+
+                if(gameState.onFireTimer > 0) {
+                    gameState.onFireTimer--; fireGroup.visible = true; fireGroup.rotation.y += 0.1;
+                    if(gameState.frameCount % 30 === 0) updateHealth(-2);
+                    if(gameState.onFireTimer === 0) fireGroup.visible = false;
+                }
+
+                if(gameState.stroopTimer > 0) {
+                    gameState.stroopTimer -= 16;
+                    document.getElementById('stroop-timer-bar').style.width = (gameState.stroopTimer / (Math.max(3000, 6000 - gameState.score*1.5)) * 100) + '%';
+                    if(gameState.stroopTimer <= 0) { audio.playTimeout(); updateHealth(-CONFIG.damageStroop); showFloat(`TIMEOUT -${CONFIG.damageStroop} HP`, '#f00', true); nextStroop(); }
+                }
+
+                renderer.render(scene, camera);
+            }
+
+            window.addEventListener('resize', () => {
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                updateCameraOffset();
+            });
+            animate();
+        }
+    </script>
+</body>
+</html>
